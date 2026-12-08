@@ -1,0 +1,7 @@
+# Dados locais do monitor (banco, logs, base de fabricantes) e cópias de segurança
+data/
+backups/
+
+__pycache__/
+*.pyc
+.DS_Store

@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -113,7 +114,11 @@ def main() -> int:
         if route.get("error") or not route.get("hops"):
             problems.append("traceroute sem saltos: %s" % route.get("error"))
 
-        call(base, "/api/devices/scan", "POST", {})
+        try:
+            call(base, "/api/devices/scan", "POST", {})
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:   # 409: a busca automática da abertura já está rodando; basta esperar
+                raise
         done = wait_for(lambda: (lambda st: st if st and not st["devices"]["running"]
                                  and st["devices"].get("last_scan_ts") else None)(state()), 90, 1.0)
         report["devices"] = done["devices"] if done else "busca não terminou em 90 s"

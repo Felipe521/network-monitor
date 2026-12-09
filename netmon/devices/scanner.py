@@ -15,7 +15,7 @@ import select
 import socket
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from ..config import is_ipv4
 from ..probes import dns as dns_probe
@@ -43,7 +43,7 @@ def parse_arp(text: Optional[str]) -> Dict[str, str]:
             continue
         ip, raw = m.group(1), m.group(2)
         mac = normalize_mac(raw)
-        if not mac or mac == "ff:ff:ff:ff:ff:ff":
+        if not mac or mac in ("ff:ff:ff:ff:ff:ff", "00:00:00:00:00:00"):   # zerado: entrada inválida do Windows
             continue
         try:
             addr = ipaddress.IPv4Address(ip)
@@ -53,6 +53,27 @@ def parse_arp(text: Optional[str]) -> Dict[str, str]:
             continue
         table[ip] = mac
     return table
+
+
+def select_candidates(replies: Dict[str, Optional[float]], arp: Dict[str, str], network: str,
+                      local_ip: str, gateway: Optional[str]) -> Tuple[List[str], int]:
+    """Endereços que contam como aparelhos: os que responderam ao ping e os vistos só no ARP.
+
+    Um IP visto só no ARP, que não respondeu e divide o MAC com outros IPs, não conta:
+    é o roteador (ou a rede do provedor) respondendo ao ARP em nome de endereços
+    vazios ("proxy ARP"). Sem isso, uma sub-rede inteira apareceria como aparelhos
+    que não existem. O roteador continua contando. Devolve (IPs, quantos foram ignorados).
+    """
+    net = ipaddress.IPv4Network(network)
+    found = {ip for ip, rtt in replies.items() if rtt is not None and ip != local_ip}
+    arp_only = {ip for ip in arp if ipaddress.IPv4Address(ip) in net and ip != local_ip} - found
+    shared: Dict[str, int] = {}
+    for ip in arp:
+        if ipaddress.IPv4Address(ip) in net:
+            shared[arp[ip]] = shared.get(arp[ip], 0) + 1
+    ignored = {ip for ip in arp_only if shared[arp[ip]] > 1 and ip != gateway}
+    chosen = found | (arp_only - ignored)
+    return sorted(chosen, key=lambda ip: tuple(int(p) for p in ip.split("."))), len(ignored)
 
 
 def scan_range(local_ip: str, prefix: int) -> dict:
@@ -270,10 +291,11 @@ class DeviceScanner:
             pinger.close()
 
         arp = parse_arp(read_arp_table(iface, local_ip))
-        network = ipaddress.IPv4Network(rng["network"])
-        found = {ip for ip, rtt in replies.items() if rtt is not None}
-        found |= {ip for ip in arp if ipaddress.IPv4Address(ip) in network and ip != local_ip}
-        candidates = sorted(found, key=lambda ip: tuple(int(p) for p in ip.split(".")))
+        gateway = info.get("gateway")
+        candidates, proxied = select_candidates(replies, arp, rng["network"], local_ip, gateway)
+        if proxied:
+            log.info("Busca de dispositivos: %d endereços sem resposta ao ping apareceram no ARP com o MAC de "
+                     "outro aparelho (proxy ARP) e não foram contados.", proxied)
 
         names: Dict[str, str] = {}
         dns_servers = [s for s in (info.get("dns") or []) if is_ipv4(s)]
@@ -282,7 +304,6 @@ class DeviceScanner:
         for ip, name in mdns_reverse(candidates, local_ip).items():
             names.setdefault(ip, name)
 
-        gateway = info.get("gateway")
         devices = [{
             "ip": local_ip, "mac": normalize_mac(info.get("mac")), "hostname": info.get("hostname"),
             "role": "self", "status": "online", "rtt": None,

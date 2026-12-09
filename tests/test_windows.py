@@ -24,7 +24,7 @@ from unittest import mock
 
 from netmon import backup
 from netmon.__main__ import stop_running
-from netmon.devices.scanner import parse_arp
+from netmon.devices.scanner import parse_arp, select_candidates
 from netmon.probes import icmp_win
 from netmon.system import notify, win_net, win_wifi, winconsole
 
@@ -204,6 +204,31 @@ class WindowsArpTable(unittest.TestCase):
 
     def test_interface_header_is_not_a_device(self):
         self.assertNotIn("192.168.1.6", parse_arp(self.PT))
+
+    def test_invalid_entries_are_ignored(self):
+        self.assertEqual(parse_arp("  192.168.1.77          00-00-00-00-00-00     inválido\r\n"), {})
+
+
+class ProxyArp(unittest.TestCase):
+    """Roteador (ou rede do provedor) que responde ao ARP por todos os endereços com o próprio MAC."""
+
+    ROUTER = "12:34:56:78:9a:bc"
+
+    def test_addresses_answered_by_proxy_are_not_devices(self):
+        arp = {"10.1.0.%d" % i: self.ROUTER for i in range(1, 200)}
+        arp["10.1.0.40"] = "3e:11:22:33:44:55"
+        replies = {"10.1.0.%d" % i: None for i in range(1, 255)}
+        replies["10.1.0.41"] = 2.0      # respondeu ao ping: conta, mesmo com o MAC do roteador
+        ips, ignored = select_candidates(replies, arp, "10.1.0.0/24", "10.1.0.34", "10.1.0.1")
+        self.assertEqual(ips, ["10.1.0.1", "10.1.0.40", "10.1.0.41"])
+        self.assertEqual(ignored, 199 - 1 - 1 - 1 - 1)   # menos roteador, o .40, o .41 e o próprio computador
+
+    def test_normal_network_keeps_every_arp_entry(self):
+        arp = {"192.168.1.1": "a4:91:b1:0c:0d:0e", "192.168.1.20": "3e:11:22:33:44:55",
+               "192.168.1.30": "00:1a:2b:3c:4d:5e", "10.9.9.9": "00:1a:2b:3c:4d:5f"}
+        ips, ignored = select_candidates({"192.168.1.1": 1.0}, arp, "192.168.1.0/24", "192.168.1.6", "192.168.1.1")
+        self.assertEqual(ips, ["192.168.1.1", "192.168.1.20", "192.168.1.30"])   # outra sub-rede fica de fora
+        self.assertEqual(ignored, 0)
 
 
 # ----------------------------------------------------------------- Wi-Fi

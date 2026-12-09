@@ -1,6 +1,5 @@
 """Montagem do aplicativo e ciclo de vida (iniciar, instância única, encerrar limpo)."""
 
-import fcntl
 import json
 import logging
 import os
@@ -22,7 +21,13 @@ from .paths import data_dir as default_data_dir
 from .server import create_server
 from .speedtest.runner import SpeedTestRunner
 from .storage import Storage
+from .system import osinfo
 from .system.notify import notify
+
+if osinfo.IS_WINDOWS:
+    import msvcrt
+else:
+    import fcntl
 
 log = logging.getLogger("netmon")
 
@@ -35,6 +40,28 @@ class AlreadyRunning(Exception):
         self.info = info
 
 
+# No Windows a trava é de um byte além do conteúdo: assim outra instância ainda
+# consegue ler o endereço gravado no começo do arquivo (o bloqueio lá é obrigatório).
+_WIN_LOCK_OFFSET = 65536
+
+
+def _lock(fh) -> None:
+    """Trava exclusiva sem espera; ``OSError`` se outra instância já a tem."""
+    if osinfo.IS_WINDOWS:
+        fh.seek(_WIN_LOCK_OFFSET)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fh) -> None:
+    if osinfo.IS_WINDOWS:
+        fh.seek(_WIN_LOCK_OFFSET)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
 class InstanceLock:
     """Garante uma única instância por pasta de dados (duas gravariam o mesmo banco em dobro)."""
 
@@ -43,9 +70,9 @@ class InstanceLock:
         self._fh = None
 
     def acquire(self) -> None:
-        self._fh = open(str(self.path), "a+")
+        self._fh = open(str(self.path), "a+", encoding="utf-8")
         try:
-            fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _lock(self._fh)
         except OSError:
             self._fh.seek(0)
             try:
@@ -68,7 +95,7 @@ class InstanceLock:
             try:
                 self._fh.seek(0)
                 self._fh.truncate()
-                fcntl.flock(self._fh.fileno(), fcntl.LOCK_UN)
+                _unlock(self._fh)
             except OSError:
                 pass
             self._fh.close()
@@ -85,6 +112,7 @@ class App:
         self.open_browser = open_browser
         self.verbose = verbose
         self.stopping = threading.Event()
+        self.finished = threading.Event()      # limpeza do encerramento concluída
         self.notifier = notify
         self.url = ""
         self.log_file = self.data_dir / "logs" / "netmon.log"
@@ -142,8 +170,15 @@ class App:
             log.info("Sinal %s recebido; encerrando.", signal.Signals(signum).name)
             self.stopping.set()
 
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(sig, on_signal)
+        for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), on_signal)
+        if osinfo.IS_WINDOWS:
+            # Fechar a janela do console não gera sinal: o Windows avisa e encerra o processo
+            # logo depois. O aviso pede o encerramento e espera a limpeza terminar.
+            from .system.winconsole import install_close_handler
+            # A referência fica no objeto: o Windows pode chamar o aviso até o processo sair.
+            self._console_handler = install_close_handler(self._on_console_close)
 
         server_thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.25},
                                          daemon=True, name="netmon-http")
@@ -178,6 +213,15 @@ class App:
                 log.exception("Falha ao fechar o banco")
             lock.release()
             log.info("%s encerrado.", APP_NAME)
-            print("\n  Monitor encerrado: medições paradas e histórico gravado. Você já pode fechar esta janela.\n",
-                  flush=True)
+            self.finished.set()
+            try:
+                print("\n  Monitor encerrado: medições paradas e histórico gravado. "
+                      "Você já pode fechar esta janela.\n", flush=True)
+            except (OSError, ValueError):   # a janela do console já pode ter sido fechada
+                pass
         return 0
+
+    def _on_console_close(self, event_name: str) -> None:
+        log.info("Janela do console fechada (%s); encerrando.", event_name)
+        self.stopping.set()
+        self.finished.wait(4.5)   # o Windows encerra o processo cerca de 5 s após o aviso

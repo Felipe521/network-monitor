@@ -7,11 +7,13 @@ import { h, icon, fill, text } from "../dom.js";
 import * as fmt from "../fmt.js";
 import { RANGES, card, na, pageHead, segmented, table, toastError, eventItem, confirmDialog, badge } from "../ui.js";
 import { TimeChart, COLORS, targetColor, slotColor } from "../charts.js";
+import { device } from "../system.js";
 
 const SCOPE = {
   wan: "Depois do roteador", lan: "Rede local (roteador sem resposta)",
-  link: "Este Mac ficou sem rede", unknown: "Indeterminado",
+  link: () => "Este " + device() + " ficou sem rede", unknown: "Indeterminado",
 };
+const scopeText = (scope) => { const v = SCOPE[scope] || SCOPE.unknown; return typeof v === "function" ? v() : v; };
 const EXPORTS = [["latency", "Latência, perda e jitter"], ["speedtests", "Testes de velocidade"], ["outages", "Quedas"],
   ["events", "Alertas e eventos"], ["dns", "DNS"], ["services", "Serviços externos"]];
 const RANGE_TEXT = { "15m": "últimos 15 minutos", "1h": "última hora", "24h": "últimas 24 horas", "7d": "últimos 7 dias", "30d": "últimos 30 dias" };
@@ -49,7 +51,7 @@ export function mount(root) {
   const clearBtn = h("button", { class: "btn btn-quiet no-print", type: "button" }, icon("trash"), "Limpar a lista");
 
   fill(root,
-    pageHead("Histórico e relatórios", "Tudo o que foi medido fica gravado neste Mac e continua disponível depois de fechar o monitor.",
+    pageHead("Histórico e relatórios", "Tudo o que foi medido fica gravado neste " + device() + " e continua disponível depois de fechar o monitor.",
       [segmented(RANGES, range, (key) => { range = key; load(true); }),
         h("button", { class: "btn", type: "button", onclick: () => window.print() }, icon("printer"), "Imprimir relatório")]),
     periodNote,
@@ -81,12 +83,12 @@ export function mount(root) {
     format: (v) => fmt.mbps(v), tickFormat: fmt.tick, emptyText: "Nenhum teste de velocidade neste período." });
   addChart("dns", "Tempo de resposta do DNS", "por resolvedor", Object.assign({ label: "Tempo de DNS no período", series: [], legend: true }, msOpts));
   addChart("services", "Tempo de resposta dos serviços", "inclui DNS, conexão segura e resposta", Object.assign({ label: "Tempo dos serviços externos", series: [], legend: true }, msOpts, { minSpan: 100 }));
-  addChart("traffic", "Tráfego deste Mac", "média por intervalo", { label: "Tráfego na interface", minSpan: 1, legend: true,
+  addChart("traffic", "Tráfego deste " + device(), "média por intervalo", { label: "Tráfego na interface", minSpan: 1, legend: true,
     series: [{ key: "rx", name: "Recebido", color: COLORS.download }, { key: "tx", name: "Enviado", color: COLORS.upload }],
     format: (v) => fmt.rate(v * 1e6), tickFormat: (v, step) => fmt.tick(v, step) + " Mbps", emptyText: "Sem leituras de tráfego neste período." });
   addChart("wifi", "Sinal do Wi‑Fi", "RSSI; quanto mais perto de zero, melhor", { label: "Sinal do Wi‑Fi", min: null, minSpan: 10,
     series: [{ key: "rssi", name: "Sinal", color: COLORS.internet }], format: (v) => fmt.num(v, 0) + " dBm", tickFormat: (v, step) => fmt.tick(v, step) + " dBm",
-    emptyText: "Sem leituras de Wi‑Fi neste período (o Mac pode ter usado cabo)." });
+    emptyText: "Sem leituras de Wi‑Fi neste período (o " + device() + " pode ter usado cabo)." });
 
   function renderHistory(hist) {
     const ping = hist.ping, T = ping.targets || {}, t = ping.t, base = { t, from: ping.from, to: ping.to, bucketMs: ping.bucket_ms };
@@ -138,7 +140,7 @@ export function mount(root) {
       { title: "Início", cell: (o) => fmt.dateTime(o.start_ts, true) },
       { title: "Fim", cell: (o) => o.end_ts ? fmt.dateTime(o.end_ts, true) : badge("critical", "Em curso") },
       { title: "Duração", right: true, cell: (o) => fmt.duration(o.duration_s) },
-      { title: "Onde a falha apareceu", cell: (o) => [SCOPE[o.scope] || SCOPE.unknown, o.detail ? h("span", { class: "sub" }, o.detail) : null] },
+      { title: "Onde a falha apareceu", cell: (o) => [scopeText(o.scope), o.detail ? h("span", { class: "sub" }, o.detail) : null] },
     ], hist.outages || [], "Nenhuma queda registrada neste período."));
   }
 

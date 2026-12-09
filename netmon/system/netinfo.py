@@ -1,12 +1,14 @@
-"""Informações da rede local lidas do macOS: rota, interface, DNS e IP público.
+"""Informações da rede local: rota, interface, DNS e IP público.
 
-Cada ``parse_*`` é uma função pura sobre o texto do comando (testável sem rede);
+No macOS cada ``parse_*`` é uma função pura sobre o texto do comando (testável
+sem rede); no Windows a leitura é feita pela API do sistema (``win_net``).
 ``collect`` junta tudo. Campo que o sistema não informa fica ``None`` — a
 interface mostra "indisponível" em vez de inventar um valor.
 """
 
 import ipaddress
 import logging
+import platform
 import re
 import socket
 from typing import Dict, List, Optional
@@ -14,6 +16,7 @@ from typing import Dict, List, Optional
 from ..probes import dns as dns_probe
 from ..probes.http import https_get_text
 from .cmd import run
+from .osinfo import IS_WINDOWS
 
 log = logging.getLogger(__name__)
 
@@ -151,8 +154,18 @@ def parse_trace(text: Optional[str]) -> Dict[str, str]:
     return out
 
 
+def read_hardware_ports() -> Dict[str, str]:
+    """Nome de cada porta de rede do macOS ("en0" → "Wi-Fi"). No Windows o nome já vem do adaptador."""
+    if IS_WINDOWS:
+        return {}
+    return parse_hardware_ports(run(["/usr/sbin/networksetup", "-listallhardwareports"], timeout=5))
+
+
 def collect(hardware_ports: Optional[Dict[str, str]] = None) -> dict:
     """Retrato atual da conexão local."""
+    if IS_WINDOWS:
+        from . import win_net
+        return win_net.collect()
     route = parse_route(run(["/sbin/route", "-n", "get", "default"], timeout=4))
     iface = route["interface"]
     info = {
@@ -164,7 +177,7 @@ def collect(hardware_ports: Optional[Dict[str, str]] = None) -> dict:
     if not iface:
         return info
     if hardware_ports is None:
-        hardware_ports = parse_hardware_ports(run(["/usr/sbin/networksetup", "-listallhardwareports"], timeout=5))
+        hardware_ports = read_hardware_ports()
     port = hardware_ports.get(iface)
     cfg = parse_ifconfig(run(["/sbin/ifconfig", iface], timeout=4))
     kind = iface_kind(iface, port)
@@ -177,6 +190,8 @@ def collect(hardware_ports: Optional[Dict[str, str]] = None) -> dict:
 
 
 def computer_name() -> Optional[str]:
+    if IS_WINDOWS:
+        return platform.node() or None
     out = run(["/usr/sbin/scutil", "--get", "ComputerName"], timeout=3)
     return out.strip() if out and out.strip() else None
 

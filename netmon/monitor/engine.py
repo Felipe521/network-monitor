@@ -25,7 +25,7 @@ from ..probes import icmp
 from ..probes.http import http_check
 from ..probes.tcp import tcp_connect_any
 from ..storage import GATEWAY, INTERNET, now_ms
-from ..system import netinfo, traffic, wifi
+from ..system import netinfo, osinfo, traffic, wifi
 from .alerts import AlertManager, format_duration
 from .connectivity import OFFLINE, ConnectivityTracker
 
@@ -41,9 +41,13 @@ SCOPE_TEXT = {
     "wan": "O roteador responde, mas nenhum servidor externo. A falha está depois do roteador "
            "(modem, link ou rede da operadora).",
     "lan": "Nem o roteador responde. A falha está na rede local: Wi-Fi, cabo ou o próprio roteador.",
-    "link": "Este Mac está sem rede (Wi-Fi desligado, fora de alcance ou cabo desconectado).",
+    "link": "Este %s está sem rede (Wi-Fi desligado, fora de alcance ou cabo desconectado)." % osinfo.DEVICE,
     "unknown": "Nenhum servidor externo responde.",
 }
+
+
+def pinger_label(pinger) -> str:
+    return getattr(pinger, "label", None) or ("ICMP nativo" if getattr(pinger, "native", False) else "/sbin/ping")
 
 
 class Engine:
@@ -112,7 +116,7 @@ class Engine:
                     needs_monitoring=False)
         log.info("Monitoramento %s (ping %s, intervalo %ss).",
                  "iniciado" if self._monitoring.is_set() else "em pausa (início automático desligado)",
-                 "ICMP nativo" if getattr(self.pinger, "native", False) else "/sbin/ping",
+                 pinger_label(self.pinger),
                  self.settings.get("monitor.ping_interval_s"))
 
     def stop(self) -> None:
@@ -184,7 +188,7 @@ class Engine:
                     step = 5.0
                 next_at += step
                 delay = next_at - time.monotonic()
-                if delay < 0:          # ciclo atrasou (ou o Mac dormiu): não tenta compensar
+                if delay < 0:          # ciclo atrasou (ou o computador dormiu): não tenta compensar
                     next_at = time.monotonic()
                     delay = 0.0
                 self._stop.wait(delay)
@@ -228,7 +232,7 @@ class Engine:
                 targets[host] = host if is_ipv4(host) else self._resolved.get(host)
 
         if info.get("kind") == "wifi" and GATEWAY in targets:
-            # Em Wi-Fi o rádio do Mac "cochila" entre pacotes para poupar energia, e acordá-lo soma
+            # Em Wi-Fi o rádio do computador "cochila" entre pacotes para poupar energia, e acordá-lo soma
             # ~5 ms (e jitter) a uma sonda isolada. Um eco de aquecimento, descartado, acorda o rádio
             # antes da medição — é assim que tráfego contínuo (chamadas, jogos) enxerga a rede.
             self.pinger.ping_many([targets[GATEWAY]], timeout=0.15)
@@ -298,8 +302,8 @@ class Engine:
                     self._outage_id = None
                 if tr.get("interrupted"):
                     self.alerts.info(ts, "outage_interrupted", "Queda com fim indeterminado",
-                                     "O monitoramento parou durante uma queda (Mac suspenso?). "
-                                     "Duração medida até a pausa: %s." % format_duration(duration))
+                                     "O monitoramento parou durante uma queda (%s suspenso?). "
+                                     "Duração medida até a pausa: %s." % (osinfo.DEVICE, format_duration(duration)))
                 else:
                     self.alerts.emit(ts, "online", "good",
                                      "A conexão voltou após %s fora do ar." % format_duration(duration),
@@ -311,9 +315,9 @@ class Engine:
                 self.alerts.clear_all()
                 pause = (tr["to"] - tr["from"]) / 1000.0
                 self.alerts.info(ts, "gap", "Coleta retomada após pausa",
-                                 "Sem medições por %s (Mac suspenso ou sobrecarregado). "
+                                 "Sem medições por %s (%s suspenso ou sobrecarregado). "
                                  "Esse intervalo aparece como lacuna e não conta como queda."
-                                 % format_duration(pause), {"from": tr["from"], "to": tr["to"]})
+                                 % (format_duration(pause), osinfo.DEVICE), {"from": tr["from"], "to": tr["to"]})
                 self._public_stale = True
 
     def _evaluate_alerts(self, ts: int, summary: dict, th: dict, window_s: int) -> None:
@@ -447,14 +451,12 @@ class Engine:
     def _refresh_local(self) -> None:
         mono = time.monotonic()
         if self._hw_ports is None or mono - self._hw_ports_ts > 600:
-            from ..system.cmd import run
-            self._hw_ports = netinfo.parse_hardware_ports(
-                run(["/usr/sbin/networksetup", "-listallhardwareports"], timeout=5))
+            self._hw_ports = netinfo.read_hardware_ports()
             self._hw_ports_ts = mono
             self._computer_name = netinfo.computer_name()
         info = netinfo.collect(self._hw_ports)
         info["hostname"] = self._computer_name
-        current_wifi = wifi.read_wifi() if info.get("kind") == "wifi" else None
+        current_wifi = wifi.read_wifi(info) if info.get("kind") == "wifi" else None
         previous = self.netinfo
         with self._lock:
             self.netinfo = info
@@ -609,7 +611,8 @@ class Engine:
                 "now": now,
                 "app": {"version": __version__, "started_at": self.started_at,
                         "monitoring": self._monitoring.is_set(),
-                        "pinger": "ICMP nativo" if getattr(self.pinger, "native", False) else "/sbin/ping"},
+                        "pinger": pinger_label(self.pinger), "os": osinfo.OS_ID, "os_name": osinfo.OS_NAME,
+                        "device": osinfo.DEVICE},
                 "connection": conn,
                 "outages": outage,
                 "targets": self.target_names(),

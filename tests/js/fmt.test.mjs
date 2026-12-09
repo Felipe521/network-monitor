@@ -62,3 +62,11 @@ test("plural e host", () => {
   assert.equal(fmt.host("https://www.google.com/generate_204"), "www.google.com");
   assert.equal(fmt.host("não é url"), "não é url");
 });
+
+test("nome da interface: não repete quando o adaptador já se chama como o tipo (Windows)", () => {
+  assert.equal(fmt.ifaceLabel({ kind_label: "Wi-Fi", interface: "en0" }), "Wi-Fi (en0)");
+  assert.equal(fmt.ifaceLabel({ kind_label: "Wi-Fi", interface: "Wi-Fi" }), "Wi-Fi");
+  assert.equal(fmt.ifaceLabel({ kind_label: "Wi-Fi", interface: "WiFi" }), "Wi-Fi");
+  assert.equal(fmt.ifaceLabel({ kind_label: "Ethernet", interface: "Ethernet 2" }), "Ethernet (Ethernet 2)");
+  assert.equal(fmt.ifaceLabel({ interface: null }), "Rede");
+});

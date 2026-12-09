@@ -1,7 +1,7 @@
 """Inventário dos dispositivos visíveis na rede local.
 
 O que a busca faz — e só isso:
-  1. envia um eco ICMP (ping) para cada endereço da sub-rede deste Mac;
+  1. envia um eco ICMP (ping) para cada endereço da sub-rede deste computador;
   2. lê a tabela ARP do sistema, que associa IP ↔ endereço MAC;
   3. pergunta o nome de cada IP ao DNS do roteador (PTR) e por mDNS/Bonjour.
 
@@ -21,20 +21,24 @@ from ..config import is_ipv4
 from ..probes import dns as dns_probe
 from ..probes import icmp
 from ..storage import now_ms
-from ..system.cmd import run
+from ..system import osinfo
+from ..system.cmd import run, system32
 from .oui import is_private_mac, normalize_mac
 
 log = logging.getLogger(__name__)
 
-MAX_HOSTS = 1022          # sub-redes maiores que /22 são limitadas ao /24 deste Mac
+MAX_HOSTS = 1022          # sub-redes maiores que /22 são limitadas ao /24 deste computador
 _ARP_RE = re.compile(r"\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-fA-F:]+|\(incomplete\)) on (\S+)")
+# Linha de dados do ``arp -a`` do Windows: só números e o MAC com hífens, em qualquer idioma
+# ("dinâmico", "dynamic", "dynamique"... fica na terceira coluna e não importa).
+_ARP_WIN_RE = re.compile(r"^\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\s")
 
 
 def parse_arp(text: Optional[str]) -> Dict[str, str]:
-    """``arp -an`` → {ip: mac}, sem entradas incompletas, de broadcast ou multicast."""
+    """``arp -an`` (macOS) ou ``arp -a`` (Windows) → {ip: mac}, sem incompletas, broadcast ou multicast."""
     table: Dict[str, str] = {}
     for line in (text or "").splitlines():
-        m = _ARP_RE.search(line)
+        m = _ARP_RE.search(line) or _ARP_WIN_RE.match(line)
         if not m:
             continue
         ip, raw = m.group(1), m.group(2)
@@ -52,7 +56,7 @@ def parse_arp(text: Optional[str]) -> Dict[str, str]:
 
 
 def scan_range(local_ip: str, prefix: int) -> dict:
-    """Define a faixa a varrer. Redes grandes ficam limitadas ao /24 do próprio Mac."""
+    """Define a faixa a varrer. Redes grandes ficam limitadas ao /24 do próprio computador."""
     network = ipaddress.IPv4Network("%s/%d" % (local_ip, prefix), strict=False)
     limited = False
     if network.num_addresses - 2 > MAX_HOSTS:
@@ -82,7 +86,10 @@ def mdns_reverse(ips: List[str], local_ip: str, timeout: float = 1.5) -> Dict[st
     try:
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local_ip))
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-        sock.bind((local_ip, 0))
+        if not osinfo.IS_WINDOWS:
+            # No Windows um bind explícito num endereço da rede pode disparar o aviso do Firewall;
+            # sem ele o sistema escolhe a porta ao enviar, e as respostas unicast chegam igual.
+            sock.bind((local_ip, 0))
         wanted = {}
         for ip in ips:
             qname = dns_probe.reverse_name(ip)
@@ -146,6 +153,12 @@ def dns_reverse(ips: List[str], server: str, timeout: float = 1.0, workers: int 
     return names
 
 
+def read_arp_table(iface: str, local_ip: str) -> Optional[str]:
+    if osinfo.IS_WINDOWS:
+        return run([system32("arp.exe"), "-a", "-N", local_ip], timeout=6)
+    return run(["/usr/sbin/arp", "-an", "-i", iface], timeout=6)
+
+
 class DeviceScanner:
     def __init__(self, engine, storage, bus, oui):
         self._engine = engine
@@ -199,7 +212,7 @@ class DeviceScanner:
                 d["vendor_note"] = "Prefixo não consta na base da IEEE"
             else:
                 d["vendor_note"] = None
-            role_name = {"self": "Este Mac", "gateway": "Roteador"}.get(d["role"])
+            role_name = {"self": "Este " + osinfo.DEVICE, "gateway": "Roteador"}.get(d["role"])
             d["display_name"] = d["label"] or d["hostname"] or role_name or (
                 "Dispositivo %s" % d["vendor"] if d["vendor"] else None)
             out.append(d)
@@ -256,7 +269,7 @@ class DeviceScanner:
         finally:
             pinger.close()
 
-        arp = parse_arp(run(["/usr/sbin/arp", "-an", "-i", iface], timeout=6))
+        arp = parse_arp(read_arp_table(iface, local_ip))
         network = ipaddress.IPv4Network(rng["network"])
         found = {ip for ip, rtt in replies.items() if rtt is not None}
         found |= {ip for ip in arp if ipaddress.IPv4Address(ip) in network and ip != local_ip}

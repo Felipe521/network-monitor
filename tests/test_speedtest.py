@@ -468,6 +468,49 @@ class Runner(RunnerCase):
         self.assertEqual(len(self.storage.speedtests()), 1)
 
 
+def without_apple(cls):
+    """Motor da Apple como no Windows: a classe existe, mas o networkQuality não."""
+    cls.available = staticmethod(lambda: False)
+    return cls
+
+
+class WithoutAppleEngine(RunnerCase):
+    """No Windows não há networkQuality: a Cloudflare é o único motor."""
+
+    def test_quota_failure_is_explained_without_pretending_a_fallback(self):
+        calls = []
+        apple = without_apple(fake_test(APPLE_RESULT, calls=calls))
+        saved = self.run_test(fake_test(error=RateLimited("A Cloudflare limitou o uso.", 1800)), apple)
+        self.assertEqual((saved["status"], saved["engine"]), ("failed", "cloudflare"))
+        self.assertIn("limitou", saved["error"])
+        self.assertIn("não há motor alternativo", saved["error"])
+        self.assertIsNone(saved["download_mbps"])
+        self.assertEqual(calls, [], "o motor da Apple não pode ser chamado onde ele não existe")
+
+    def test_while_blocked_the_test_fails_fast_with_the_waiting_time(self):
+        cloudflare_calls = []
+        apple = without_apple(fake_test(APPLE_RESULT))
+        limited = fake_test(error=RateLimited("A Cloudflare limitou o uso.", 1800), calls=cloudflare_calls)
+        self.run_test(limited, apple)
+        saved = self.run_test(limited, apple)
+        self.assertEqual(len(cloudflare_calls), 1)
+        self.assertEqual(saved["status"], "failed")
+        self.assertIn("~30 min", saved["error"])
+
+    def test_apple_preference_falls_back_to_cloudflare(self):
+        self.settings.update({"speedtest": {"engine": "apple"}})
+        apple = without_apple(fake_test(APPLE_RESULT))
+        saved = self.run_test(fake_test(OK_RESULT), apple)
+        self.assertEqual((saved["status"], saved["engine"]), ("ok", "cloudflare"))
+        with mock.patch.object(runner_module, "AppleSpeedTest", apple):
+            status = self.runner.status()
+        self.assertEqual((status["engine"], status["engines"]), ("cloudflare", ["cloudflare"]))
+
+    def test_status_lists_both_engines_when_apple_exists(self):
+        with mock.patch.object(runner_module, "AppleSpeedTest", fake_test(APPLE_RESULT)):
+            self.assertEqual(self.runner.status()["engines"], ["cloudflare", "apple"])
+
+
 class PlanComparison(RunnerCase):
     def test_result_below_the_plan_raises_an_alert_that_mentions_wifi(self):
         self.settings.update({"speedtest": {"plan_download_mbps": 1000, "plan_upload_mbps": 300}})

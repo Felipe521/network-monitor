@@ -1,18 +1,19 @@
 // Dispositivos conectados: inventário do que é visível na rede local.
-// A busca só usa ping e a tabela ARP do próprio Mac; não abre portas nem acessa os aparelhos.
+// A busca só usa ping e a tabela ARP do próprio computador; não abre portas nem acessa os aparelhos.
 
 import { store } from "../store.js";
 import { api } from "../api.js";
 import { h, icon, fill, text } from "../dom.js";
 import * as fmt from "../fmt.js";
 import { card, na, pageHead, table, toast, toastError, runAction, badge, confirmDialog, promptDialog } from "../ui.js";
+import { device } from "../system.js";
 
 const STATUS = {
   online: ["good", "Na rede"],
   arp: ["info", "Na rede, sem responder a ping"],
   offline: ["na", "Fora da rede"],
 };
-const ROLE = { self: "Este Mac", gateway: "Roteador" };
+const roleName = (role) => (role === "self" ? "Este " + device() : role === "gateway" ? "Roteador" : null);
 
 export function mount(root) {
   const off = [];
@@ -22,12 +23,12 @@ export function mount(root) {
   const ouiBox = h("div");
 
   fill(root,
-    pageHead("Dispositivos conectados", "Inventário dos aparelhos visíveis na mesma rede local deste Mac.", scanBtn),
+    pageHead("Dispositivos conectados", "Inventário dos aparelhos visíveis na mesma rede local deste " + device() + ".", scanBtn),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, "Inventário"), summaryEl), listBox),
     h("div", { class: "grid grid-2" },
       card("Identificação de fabricantes", null, ouiBox),
       card("O que esta busca faz, e o que não faz", null,
-        h("p", { class: "muted" }, "Envia um ping a cada endereço da sua rede local e lê a tabela de vizinhos (ARP) deste Mac para ver quem respondeu. O nome vem do DNS reverso do roteador ou do anúncio que o próprio aparelho faz na rede (mDNS)."),
+        h("p", { class: "muted" }, "Envia um ping a cada endereço da sua rede local e lê a tabela de vizinhos (ARP) deste " + device() + " para ver quem respondeu. O nome vem do DNS reverso do roteador ou do anúncio que o próprio aparelho faz na rede (mDNS)."),
         h("p", { class: "muted", style: { marginTop: "8px" } }, "Não abre portas, não se conecta aos aparelhos e não lê nada deles. Aparelhos que ignoram ping podem aparecer só como “na rede, sem responder a ping”, e aparelhos em modo de economia podem ficar de fora até acordarem."))));
 
   function renderSummary(sum) {
@@ -51,7 +52,7 @@ export function mount(root) {
     fill(listBox, table([
       { title: "Dispositivo", cell: (d) => [
         d.display_name || na("Sem nome"),
-        ROLE[d.role] && d.display_name !== ROLE[d.role] ? [" ", h("span", { class: "tag" }, ROLE[d.role])] : null,
+        roleName(d.role) && d.display_name !== roleName(d.role) ? [" ", h("span", { class: "tag" }, roleName(d.role))] : null,
         d.label && d.hostname && d.label !== d.hostname ? h("span", { class: "sub" }, "Nome na rede: " + d.hostname) : null,
         !d.current_network && d.network ? h("span", { class: "sub" }, "Visto em outra rede (" + d.network + ")") : null] },
       { title: "IP", cell: (d) => d.ip || fmt.DASH },
@@ -92,7 +93,7 @@ export function mount(root) {
   }
 
   async function rename(d) {
-    const value = await promptDialog({ title: "Nome do dispositivo", message: "O nome fica guardado só neste Mac. Deixe em branco para voltar ao nome detectado.",
+    const value = await promptDialog({ title: "Nome do dispositivo", message: "O nome fica guardado só neste " + device() + ". Deixe em branco para voltar ao nome detectado.",
       label: "Nome", value: d.label || "", placeholder: d.hostname || "Ex.: TV da sala" });
     if (value === null) return;
     try { await api.put("/api/devices/" + d.id, { label: value }); await load(); } catch (err) { toastError(err); }

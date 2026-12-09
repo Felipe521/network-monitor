@@ -17,7 +17,7 @@ async function request(method, path, body) {
   try {
     res = await fetch(path, init);
   } catch (err) {
-    throw new ApiError("Sem resposta do monitor. Ele ainda está em execução neste Mac?", 0);
+    throw new ApiError("Sem resposta do monitor. Ele ainda está em execução neste computador?", 0);
   }
   let data = null;
   try { data = await res.json(); } catch (err) { /* resposta sem JSON */ }

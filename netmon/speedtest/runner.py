@@ -13,6 +13,8 @@ from .cloudflare import Cancelled, CloudflareSpeedTest, RateLimited, SpeedTestEr
 log = logging.getLogger(__name__)
 
 ENGINES = {"cloudflare": CloudflareSpeedTest, "apple": AppleSpeedTest}
+NO_FALLBACK = ("Neste computador não há motor alternativo (o networkQuality é do macOS); "
+               "tente de novo quando a cota liberar.")
 ENGINE_LABELS = {"cloudflare": "Cloudflare", "apple": "Apple networkQuality"}
 MIN_UPTIME_BEFORE_AUTO_S = 45
 RETRY_AFTER_FAILURE_MIN = 15
@@ -67,8 +69,20 @@ class SpeedTestRunner:
         blocked_s = self._cloudflare_blocked_until - time.monotonic()
         return {"running": self._running, "progress": progress, "last": last, "last_ok": last_ok,
                 "auto_enabled": cfg["auto_enabled"], "auto_interval_min": cfg["auto_interval_min"],
-                "next_auto_ts": next_auto, "engine": cfg["engine"],
+                "next_auto_ts": next_auto, "engine": self._engine_name(cfg),
+                "engines": ["cloudflare", "apple"] if self._apple_available() else ["cloudflare"],
                 "cloudflare_wait_min": max(1, round(blocked_s / 60.0)) if blocked_s > 0 else None}
+
+    @staticmethod
+    def _apple_available() -> bool:
+        check = getattr(AppleSpeedTest, "available", None)
+        return check() if callable(check) else True
+
+    def _engine_name(self, cfg: dict) -> str:
+        """Motor configurado, ou a Cloudflare quando o da Apple não existe neste sistema."""
+        if cfg["engine"] == "apple" and not self._apple_available():
+            return "cloudflare"
+        return cfg["engine"]
 
     # --------------------------------------------------------------- control
     def start(self, trigger: str = "manual") -> bool:
@@ -122,12 +136,13 @@ class SpeedTestRunner:
         cfg = self._settings.get("speedtest")
         info = self._engine.netinfo
         started = now_ms()
-        row = {"ts": started, "trigger": trigger, "engine": cfg["engine"], "status": "failed",
+        engine_name = self._engine_name(cfg)
+        row = {"ts": started, "trigger": trigger, "engine": engine_name, "status": "failed",
                "iface": info.get("interface"), "iface_kind": info.get("kind")}
         result = None
         self._engine.mark_busy(True)
         try:
-            result = self._execute(cfg["engine"], cfg, row)
+            result = self._execute(engine_name, cfg, row)
         except Cancelled:
             row.update(status="cancelled", error="Teste cancelado.")
             log.info("Teste de velocidade cancelado.")
@@ -191,7 +206,8 @@ class SpeedTestRunner:
                 self._block_cloudflare(exc.retry_after_s or 3600)
             if name != "cloudflare":
                 raise
-            log.warning("Motor Cloudflare falhou (%s); usando o networkQuality da Apple.", exc)
+            if self._apple_available():
+                log.warning("Motor Cloudflare falhou (%s); usando o networkQuality da Apple.", exc)
             return self._fallback(str(exc))
         if result.get("retry_after_s"):
             self._block_cloudflare(result["retry_after_s"])
@@ -199,6 +215,8 @@ class SpeedTestRunner:
 
     def _fallback(self, reason: str) -> dict:
         """Mede pelo motor da Apple quando a Cloudflare não pode ser usada."""
+        if not self._apple_available():
+            raise SpeedTestError("%s %s" % (reason.rstrip(), NO_FALLBACK))
         self._on_progress({"phase": "fallback", "progress": None, "engine": "apple", "note": reason})
         try:
             result = AppleSpeedTest(on_progress=self._on_progress, cancel=self._cancel,

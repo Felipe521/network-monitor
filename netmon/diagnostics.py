@@ -2,7 +2,7 @@
 
 Princípio central — localizar antes de culpar. O monitor mede dois trechos:
 
-    este Mac ──(rede local)── roteador ──(modem, link, operadora, internet)── servidores
+    este computador ──(rede local)── roteador ──(modem, link, operadora, internet)── servidores
 
 Se a perda ou a latência já aparece até o roteador, o problema é local (Wi-Fi,
 cabo, roteador). Se o roteador responde bem e só os servidores externos pioram,
@@ -18,17 +18,26 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from . import stats
 from .monitor.alerts import format_duration
 from .storage import GATEWAY, INTERNET, RANGES, now_ms
+from .system import osinfo
+
+DEVICE = osinfo.DEVICE
+if osinfo.IS_WINDOWS:
+    DNS_SETTINGS = "Configurações › Rede e Internet › propriedades da conexão › Atribuição de servidor DNS"
+    KNOWN_NETWORKS = "em Configurações › Rede e Internet › Wi-Fi › Gerenciar redes conhecidas"
+else:
+    DNS_SETTINGS = "Ajustes do Sistema › Rede › Detalhes › DNS"
+    KNOWN_NETWORKS = "das preferências de Wi-Fi"
 
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
 SCOPES = {
-    "local": ("Rede local", "O sintoma já aparece entre este Mac e o roteador."),
+    "local": ("Rede local", "O sintoma já aparece entre este %s e o roteador." % DEVICE),
     "upstream": ("Depois do roteador",
                  "O roteador responde normalmente; o sintoma aparece dali em diante — modem, cabeamento "
                  "externo, rede da operadora ou a própria internet. Estas medições não distinguem entre eles."),
     "service": ("Serviço ou rota específica", "Só um destino é afetado; os demais estão normais."),
     "dns": ("Resolução de nomes (DNS)", "A conectividade funciona; a falha está na tradução de nomes."),
-    "device": ("Este Mac", "O sintoma está na conexão deste computador com a rede."),
+    "device": ("Este " + DEVICE, "O sintoma está na conexão deste computador com a rede."),
     "undetermined": ("Indeterminado",
                      "Os dados não permitem dizer se a origem é a rede local ou algo depois do roteador."),
 }
@@ -40,7 +49,7 @@ LOCAL_CAUSES = [
     "Cabo de rede ou conector com mau contato (em conexões por cabo)",
 ]
 LOCAL_FIXES = [
-    "Aproxime o Mac do roteador ou teste por cabo para confirmar",
+    "Aproxime o %s do roteador ou teste por cabo para confirmar" % DEVICE,
     "Prefira a rede de 5 GHz e, se possível, troque o canal no roteador",
     "Reinicie o roteador e veja se o sintoma some",
 ]
@@ -169,10 +178,10 @@ def diagnose(storage, settings, range_key: str = "1h", now: Optional[int] = None
             "local": (["Roteador travado, reiniciando ou sem energia", "Wi-Fi caindo (sinal no limite ou interferência)"]
                       + LOCAL_CAUSES[3:], LOCAL_FIXES),
             "upstream": (UPSTREAM_CAUSES[1:], UPSTREAM_FIXES[1:]),
-            "device": (["Wi-Fi do Mac desligado ou fora de alcance", "Cabo de rede desconectado",
-                        "Troca de rede (o Mac saiu de uma rede e entrou em outra)"],
+            "device": (["Wi-Fi do %s desligado ou fora de alcance" % DEVICE, "Cabo de rede desconectado",
+                        "Troca de rede (o %s saiu de uma rede e entrou em outra)" % DEVICE],
                        ["Confira se o Wi-Fi está ligado e conectado à rede certa",
-                        "Se o Mac muda de rede sozinho, remova redes antigas das preferências de Wi-Fi"]),
+                        "Se o %s muda de rede sozinho, remova redes antigas %s" % (DEVICE, KNOWN_NETWORKS)]),
             "undetermined": (LOCAL_CAUSES[:1] + UPSTREAM_CAUSES[1:3], ["Ative o monitoramento do roteador nas "
                              "Configurações para que a próxima queda indique onde foi a falha"] + UPSTREAM_FIXES[1:2]),
         }[scope]
@@ -276,7 +285,7 @@ def diagnose(storage, settings, range_key: str = "1h", now: Optional[int] = None
         if when:
             usage = _traffic_at(storage, when["worst_ts"])
             if usage:
-                evidence.append(("Tráfego deste Mac no pior momento", usage))
+                evidence.append(("Tráfego deste %s no pior momento" % DEVICE, usage))
         detected = ("A latência média até a internet foi de %s (limite: %d ms)." % (_fmt_ms(avg), th["latency_warn_ms"])
                     if avg >= th["latency_warn_ms"] else
                     "A média do período (%s) está dentro do limite, mas houve %d episódios acima de %d ms."
@@ -432,7 +441,7 @@ def _dns_findings(storage, th: dict, frm: int, to: int, findings: List[dict], ch
             "mesmo com a internet funcionando." % _fmt_pct(fail_pct), when, "dns",
             ["Serviço de DNS do roteador instável ou sobrecarregado", "DNS do provedor fora do ar ou lento",
              "Roteador precisando ser reiniciado"],
-            ["Troque o DNS do Mac (Ajustes do Sistema › Rede › Detalhes › DNS) para 1.1.1.1 e 8.8.8.8",
+            ["Troque o DNS do %s (%s) para 1.1.1.1 e 8.8.8.8" % (DEVICE, DNS_SETTINGS),
              "Ou configure esses servidores no roteador, para valer para toda a casa", "Reinicie o roteador"],
             evidence, note))
     elif avg is not None and avg >= th["dns_warn_ms"]:
@@ -442,7 +451,7 @@ def _dns_findings(storage, th: dict, frm: int, to: int, findings: List[dict], ch
             "O DNS em uso leva %s em média para responder (limite: %d ms). Cada site novo aberto "
             "espera esse tempo antes de começar a carregar." % (_fmt_ms(avg), th["dns_warn_ms"]), None, "dns",
             ["Servidor DNS distante ou sobrecarregado", "Roteador lento para repassar as consultas"],
-            ["Troque o DNS para 1.1.1.1 e 8.8.8.8 no Mac ou no roteador"], evidence))
+            ["Troque o DNS para 1.1.1.1 e 8.8.8.8 no %s ou no roteador" % DEVICE], evidence))
     elif avg is not None and ref_avg is not None and avg >= 50.0 and avg >= 3.0 * ref_avg:
         findings.append(_finding(
             "dns_compare", "info", "Há DNS mais rápido disponível", "DNS",
@@ -537,14 +546,14 @@ def _speed_findings(storage, plan: dict, frm: int, to: int, findings: List[dict]
                 if wifi_bound else
                 "Wi-Fi quase sempre entrega menos que o plano; só um teste por cabo mostra o que chega ao roteador."))
             causes = ["Limite do Wi-Fi (padrão, banda, distância, interferência)", "Outros aparelhos usando a rede durante o teste"]
-            fixes = ["Repita o teste com o Mac ligado por cabo ao roteador",
+            fixes = ["Repita o teste com o %s ligado por cabo ao roteador" % DEVICE,
                      "Se por cabo também ficar abaixo, aí sim leve os resultados à operadora"]
         else:
             scope, note = "undetermined", None
             causes = ["Outros aparelhos usando a rede durante o teste", "Limitação do roteador ou do cabo de rede (ex.: porta de 100 Mbps)",
                       "Entrega abaixo do contratado pela operadora"]
             fixes = ["Repita o teste em horários diferentes, com os outros aparelhos parados",
-                     "Teste com o Mac ligado direto ao modem/ONU, se possível",
+                     "Teste com o %s ligado direto ao modem/ONU, se possível" % DEVICE,
                      "Persistindo por cabo, leve o histórico de testes à operadora"]
         findings.append(_finding(
             "speed_low", "warning", "Velocidade abaixo do esperado", "Velocidade",
@@ -592,8 +601,8 @@ def _wifi_findings(storage, frm: int, to: int, findings: List[dict], checks: Lis
             "wifi_weak", "warning" if w["rssi"] <= -75 else "info", "Sinal Wi-Fi fraco", "Wi-Fi",
             "O sinal médio foi de %.0f dBm (mínimo de %s dBm). Abaixo de −70 dBm a conexão perde "
             "velocidade e fica sujeita a perdas e oscilações." % (w["rssi"], w["min_rssi"]), None, "local",
-            ["Distância ou obstáculos entre o Mac e o roteador", "Interferência de outras redes ou aparelhos"],
-            ["Aproxime o Mac do roteador ou reposicione o roteador (alto, central, longe de metal)",
+            ["Distância ou obstáculos entre o %s e o roteador" % DEVICE, "Interferência de outras redes ou aparelhos"],
+            ["Aproxime o %s do roteador ou reposicione o roteador (alto, central, longe de metal)" % DEVICE,
              "Considere um sistema mesh ou repetidor, ou use cabo neste ponto"],
             [("Sinal médio (RSSI)", "%.0f dBm" % w["rssi"]), ("Sinal mínimo", "%s dBm" % w["min_rssi"]),
              ("Relação sinal-ruído", "%.0f dB" % snr if snr is not None else "—"),

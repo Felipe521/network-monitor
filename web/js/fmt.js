@@ -92,6 +92,13 @@ export function upcoming(ts) {
 }
 
 export function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+/** "Wi‑Fi (en0)" no macOS. No Windows o adaptador já se chama "Wi-Fi" ou "Ethernet": não repete o nome. */
+export function ifaceLabel(net) {
+  const kind = net.kind_label || "Rede";
+  if (!net.interface) return kind;
+  const same = net.interface.replace(/[\u2011-]/g, "").toLowerCase() === kind.replace(/[\u2011-]/g, "").toLowerCase();
+  return same ? kind : kind + " (" + net.interface + ")";
+}
 export function host(url) {
   try { return new URL(url).host; } catch (e) { return url; }
 }

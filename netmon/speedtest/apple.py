@@ -11,6 +11,7 @@ número final exibido e gravado é sempre o informado pela Apple.
 
 import json
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -122,6 +123,11 @@ def _stop(proc: subprocess.Popen) -> None:
 
 class AppleSpeedTest:
     name = "apple"
+
+    @staticmethod
+    def available() -> bool:
+        """O ``networkQuality`` só existe no macOS 12 ou mais novo."""
+        return os.path.exists(BINARY)
 
     def __init__(self, on_progress: Optional[Callable[[dict], None]] = None,
                  cancel: Optional[threading.Event] = None, iface: Optional[str] = None,

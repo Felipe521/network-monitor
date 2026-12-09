@@ -1,12 +1,14 @@
-"""Tráfego da interface: contadores de bytes do kernel (``netstat -ib``).
+"""Tráfego da interface: contadores de bytes do sistema.
 
-Mede o que passa pela interface deste Mac — não o consumo da casa toda, que só
-o roteador conhece.
+No macOS vêm do ``netstat -ib``; no Windows, da API ``GetIfEntry2`` (contadores
+de 64 bits). Mede o que passa pela interface deste computador — não o consumo
+da casa toda, que só o roteador conhece.
 """
 
 from typing import Optional, Tuple
 
 from .cmd import run
+from .osinfo import IS_WINDOWS
 
 
 def parse_netstat(text: Optional[str], iface: str) -> Optional[Tuple[int, int]]:
@@ -26,6 +28,9 @@ def parse_netstat(text: Optional[str], iface: str) -> Optional[Tuple[int, int]]:
 
 
 def read_counters(iface: str) -> Optional[Tuple[int, int]]:
+    if IS_WINDOWS:
+        from . import win_net
+        return win_net.read_counters(iface)
     return parse_netstat(run(["/usr/sbin/netstat", "-ibn", "-I", iface], timeout=3), iface)
 
 

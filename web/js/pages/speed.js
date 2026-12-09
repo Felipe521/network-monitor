@@ -147,7 +147,9 @@ export function mount(root) {
     const notes = [];
     if (sp.engine === "cloudflare" && sp.cloudflare_wait_min) {
       notes.push("A Cloudflare está limitando os testes deste endereço por mais ~" + sp.cloudflare_wait_min
-        + " min (cota de uso por hora). Até lá o teste usa o networkQuality da Apple, que entrega o resultado em cerca de 20 a 30 s.");
+        + " min (cota de uso por hora). " + ((sp.engines || []).includes("apple")
+          ? "Até lá o teste usa o networkQuality da Apple, que entrega o resultado em cerca de 20 a 30 s."
+          : "Até lá não dá para medir: neste computador não há motor alternativo."));
     }
     notes.push("O teste enche o link por alguns segundos, então usa mais dados quanto mais rápida for a conexão"
       + (lastBytes ? " (o último transferiu " + fmt.bytes(lastBytes) + ")" : " (pode chegar a 1 GB em links de 500 Mbps)")

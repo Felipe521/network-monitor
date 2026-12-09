@@ -1,6 +1,6 @@
 """Ping ICMP.
 
-No macOS um processo comum pode abrir um socket ICMP do tipo datagrama
+No Windows o eco é enviado pela API ICMP do sistema (``icmp_win``). No macOS um processo comum pode abrir um socket ICMP do tipo datagrama
 (``SOCK_DGRAM`` + ``IPPROTO_ICMP``) sem privilégios de root. Isso permite medir
 latência sem criar um processo ``ping`` a cada ciclo. Se o socket não puder ser
 aberto, ``make_pinger`` devolve uma implementação que usa ``/sbin/ping``.
@@ -86,6 +86,7 @@ class IcmpPinger:
     """Envia ecos ICMP para vários destinos IPv4 pelo mesmo socket."""
 
     native = True
+    label = "ICMP nativo"
 
     def __init__(self) -> None:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
@@ -207,6 +208,7 @@ class SubprocessPinger:
     """Reserva: usa ``/sbin/ping`` (um processo por destino, em paralelo)."""
 
     native = False
+    label = "/sbin/ping"
 
     def close(self) -> None:
         pass
@@ -239,6 +241,9 @@ class SubprocessPinger:
 
 def make_pinger():
     """Pinger nativo quando possível; senão, o ``ping`` do sistema."""
+    if sys.platform == "win32":
+        from .icmp_win import WindowsPinger
+        return WindowsPinger()
     try:
         return IcmpPinger()
     except (OSError, AttributeError) as exc:

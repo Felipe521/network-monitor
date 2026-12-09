@@ -1,7 +1,7 @@
 """Consultas DNS diretas (UDP), montadas à mão.
 
 Perguntar direto ao resolvedor — em vez de usar ``getaddrinfo`` — mede o tempo
-real de resposta de cada servidor e ignora o cache do macOS, que responderia em
+real de resposta de cada servidor e ignora o cache do sistema, que responderia em
 0 ms e esconderia um DNS lento ou fora do ar.
 """
 

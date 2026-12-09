@@ -242,7 +242,7 @@ SCHEMA: Dict[str, Callable[[Any], Any]] = {
     "speedtest.plan_upload_mbps": _opt_num(0.1, 100000, "Upload contratado (Mbps)"),
     "speedtest.min_expected_pct": _int(10, 100, "Percentual mínimo esperado do plano"),
     "alerts.enabled": _bool("Alertas"),
-    "alerts.macos_notifications": _bool("Notificações do macOS"),
+    "alerts.macos_notifications": _bool("Notificações do sistema"),
     "alerts.sound": _bool("Som nas notificações"),
     "alerts.cooldown_min": _int(1, 1440, "Intervalo mínimo entre alertas iguais (min)"),
     "alerts.sustain_s": _int(0, 600, "Tempo de persistência antes de alertar (s)"),

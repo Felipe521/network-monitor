@@ -1,4 +1,4 @@
-// Dashboard: estado da conexão, o caminho Este Mac → Roteador → Internet,
+// Dashboard: estado da conexão, o caminho Este computador → Roteador → Internet,
 // o traçado de latência ao vivo e os indicadores principais.
 
 import { store } from "../store.js";
@@ -7,6 +7,7 @@ import { h, icon, fill, text, setIcon } from "../dom.js";
 import * as fmt from "../fmt.js";
 import { CONNECTION, card, na, statusIcon, eventItem, flaggedRegions } from "../ui.js";
 import { TimeChart, Sparkline, COLORS } from "../charts.js";
+import { device } from "../system.js";
 
 const TRACE_MS = 5 * 60 * 1000;
 const QUALITY_STATUS = { excelente: "good", boa: "good", regular: "warning", ruim: "serious", critica: "critical" };
@@ -55,7 +56,7 @@ export function mount(root) {
     const el = h("div", { class: "path-link" }, value, h("div", { class: "path-wire" }), caption);
     return { el, value, caption };
   };
-  const nodeMac = node("laptop", "Este Mac"), nodeRouter = node("router", "Roteador"), nodeNet = node("globe", "Internet");
+  const nodeMac = node("laptop", "Este " + device()), nodeRouter = node("router", "Roteador"), nodeNet = node("globe", "Internet");
   const linkLan = link(), linkWan = link();
   const path = h("div", { class: "path", role: "group", "aria-label": "Caminho da conexão" },
     nodeMac.el, linkLan.el, nodeRouter.el, linkWan.el, nodeNet.el);
@@ -91,7 +92,7 @@ export function mount(root) {
 
   fill(root,
     h("header", { class: "page-head" },
-      h("div", null, h("h1", null, "Dashboard"), h("p", null, "Como está a sua conexão agora, medido por este Mac.")),
+      h("div", null, h("h1", null, "Dashboard"), h("p", null, "Como está a sua conexão agora, medido por este " + device() + ".")),
       h("div", { class: "page-actions" },
         h("a", { class: "btn", href: "#/diagnostico" }, icon("diagnostic"), "Ver diagnóstico"),
         h("a", { class: "btn btn-primary", href: "#/velocidade" }, icon("speed"), "Testar velocidade"))),
@@ -122,7 +123,7 @@ export function mount(root) {
     } else if (key === "offline") {
       sentence = "Sem acesso à internet" + (c.outage_start ? " há " + fmt.duration((now - c.outage_start) / 1000) : "") + ".";
       if (c.gateway_ok === true) sentence += " O roteador responde: a falha aparece depois dele (modem, cabeamento externo, operadora ou a própria internet).";
-      else if (c.gateway_ok === false) sentence += " O roteador também não responde: verifique o Wi‑Fi ou o cabo deste Mac.";
+      else if (c.gateway_ok === false) sentence += " O roteador também não responde: verifique o Wi‑Fi ou o cabo deste " + device() + ".";
     } else if (key === "paused") {
       sentence = "O monitoramento está pausado. Nenhuma medição está sendo feita.";
     }
@@ -237,8 +238,8 @@ export function mount(root) {
       : (pub.ipv6 ? pub.ipv6 : na("Indisponível: sem internet ou a consulta falhou"))));
     rows.push(fact("IP local", net.local_ip
       ? [net.local_ip + (net.prefix ? " /" + net.prefix : ""), net.hostname ? h("span", { class: "sub" }, net.hostname) : null]
-      : na("Sem endereço: este Mac não está em nenhuma rede")));
-    rows.push(fact("Interface", net.interface ? (net.kind_label || "Rede") + " (" + net.interface + ")" : na("Nenhuma interface ativa")));
+      : na("Sem endereço: este " + device() + " não está em nenhuma rede")));
+    rows.push(fact("Interface", net.interface ? [fmt.ifaceLabel(net), net.port_name && net.port_name !== net.interface && net.port_name !== net.kind_label ? h("span", { class: "sub" }, net.port_name) : null] : na("Nenhuma interface ativa")));
     if (net.kind === "wifi") {
       const radio = [wifi.band, wifi.channel ? "canal " + wifi.channel : null, wifi.width_mhz ? wifi.width_mhz + " MHz" : null, wifi.phy].filter(Boolean).join(", ");
       rows.push(fact("Rede Wi‑Fi", [wifi.ssid || na("Nome indisponível"),

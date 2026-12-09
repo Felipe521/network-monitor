@@ -7,6 +7,7 @@ import { h, icon, fill, text, setIcon } from "../dom.js";
 import * as fmt from "../fmt.js";
 import { card, na, pageHead, segmented, table, toast, runAction, badge, flaggedRegions } from "../ui.js";
 import { TimeChart, targetColor, COLORS } from "../charts.js";
+import { device } from "../system.js";
 
 const WINDOWS = [["60", "1 min"], ["300", "5 min"], ["900", "15 min"]];
 
@@ -41,7 +42,7 @@ export function mount(root) {
       h("section", { class: "card" },
         h("div", { class: "card-head" }, h("h2", null, "Tráfego na interface"), trafficNow),
         trafficBox,
-        h("p", { class: "card-note" }, "Soma de tudo o que este Mac envia e recebe pela interface ativa, de todos os aplicativos. Não é um teste de velocidade.")),
+        h("p", { class: "card-note" }, "Soma de tudo o que este " + device() + " envia e recebe pela interface ativa, de todos os aplicativos. Não é um teste de velocidade.")),
       card("Rádio Wi‑Fi", null, wifiBox)));
 
   const targetSeries = () => Object.entries(store.state.targets || {}).map(([key, meta]) => (
@@ -111,7 +112,7 @@ export function mount(root) {
       { title: "Tempo", right: true, cell: (r) => fmt.ms(r.ms) },
       { title: "Situação", cell: (r) => r.ok ? badge("good", "Respondeu") : badge("critical", r.error || "Falhou") },
     ], results, "Ainda sem medições de DNS."),
-    dns.ts ? h("p", { class: "card-note" }, "Medido às " + fmt.clock(dns.ts, true) + ". As consultas vão direto ao resolvedor, sem usar o cache do macOS. Os resolvedores de referência servem só de comparação.") : null);
+    dns.ts ? h("p", { class: "card-note" }, "Medido às " + fmt.clock(dns.ts, true) + ". As consultas vão direto ao resolvedor, sem usar o cache do sistema. Os resolvedores de referência servem só de comparação.") : null);
   }
 
   function updateHttp() {
@@ -137,7 +138,7 @@ export function mount(root) {
   function updateWifi() {
     const s = store.state, net = s.netinfo || {}, w = s.wifi || {};
     if (net.kind !== "wifi") {
-      fill(wifiBox, fact("Interface", net.interface ? [(net.kind_label || "Rede") + " (" + net.interface + ")", h("span", { class: "sub" }, "Este Mac não está usando Wi‑Fi agora.")] : na("Nenhuma interface ativa")));
+      fill(wifiBox, fact("Interface", net.interface ? [fmt.ifaceLabel(net), h("span", { class: "sub" }, "Este " + device() + " não está usando Wi‑Fi agora.")] : na("Nenhuma interface ativa")));
       return;
     }
     fill(wifiBox,

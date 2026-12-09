@@ -15,6 +15,7 @@ from .probes import dns as dns_probe
 from .probes import icmp
 from .probes.http import http_check
 from .storage import GATEWAY, now_ms
+from .system import osinfo
 from .system.cmd import run
 
 _HOP_RE = re.compile(r"^\s*(\d+)\s+(.*)$")
@@ -40,6 +41,9 @@ def parse_traceroute(text: Optional[str]) -> List[dict]:
 def traceroute(host: str, max_hops: int = 15) -> dict:
     if not is_ipv4(host):
         return {"target": host, "hops": [], "error": "O destino precisa ser um endereço IPv4."}
+    if osinfo.IS_WINDOWS:
+        from .probes import icmp_win
+        return icmp_win.trace(host, max_hops)
     out = run(["/usr/sbin/traceroute", "-n", "-q", "1", "-w", "1", "-m", str(max_hops), host], timeout=max_hops * 2 + 6)
     if out is None:
         return {"target": host, "hops": [], "error": "O traceroute não respondeu a tempo."}

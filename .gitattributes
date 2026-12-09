@@ -1,0 +1,6 @@
+# Arquivos .bat precisam de quebra de linha do Windows (CRLF): o cmd.exe interpreta mal
+# rótulos e "call :rotulo" em arquivos só com LF. Os scripts do macOS ficam com LF.
+*.bat text eol=crlf
+*.sh text eol=lf
+*.command text eol=lf
+*.py text eol=lf

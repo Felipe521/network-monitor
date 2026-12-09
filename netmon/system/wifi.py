@@ -1,7 +1,9 @@
 """Estado do Wi-Fi: sinal, ruído, canal e taxa do enlace.
 
-O nome da rede (SSID) só é entregue pelo macOS a aplicativos com permissão de
-Localização; sem ela vem vazio, e isso é informado como "indisponível".
+No macOS a leitura é feita pelo CoreWLAN (``wifi_helper``); no Windows, pela
+``wlanapi`` (``win_wifi``). Nos dois o nome da rede (SSID) só é entregue a
+aplicativos com permissão de Localização; sem ela vem vazio, e isso é informado
+como "indisponível".
 """
 
 import json
@@ -10,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
+
+from .osinfo import IS_WINDOWS
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +71,11 @@ def normalize(raw: dict) -> Optional[dict]:
     }
 
 
-def read_wifi(timeout: float = 5.0) -> Optional[dict]:
+def read_wifi(netinfo: Optional[dict] = None, timeout: float = 5.0) -> Optional[dict]:
     """Lê o Wi-Fi atual, ou None se não houver Wi-Fi associado/legível."""
+    if IS_WINDOWS:
+        from . import win_wifi
+        return win_wifi.read_wifi((netinfo or {}).get("adapter_guid"))
     try:
         proc = subprocess.run([sys.executable, str(HELPER)], capture_output=True, text=True, timeout=timeout)
         raw = json.loads(proc.stdout or "{}")

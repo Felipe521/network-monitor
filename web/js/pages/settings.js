@@ -6,6 +6,7 @@ import { h, icon, fill, text } from "../dom.js";
 import * as fmt from "../fmt.js";
 import { pageHead, toast, toastError, runAction, confirmDialog, segmented } from "../ui.js";
 import { applyTheme, currentTheme } from "../theme.js";
+import { isWindows, speedEngines } from "../system.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const get = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -105,10 +106,13 @@ export function mount(root) {
 
   function renderForm() {
     uid = 0;
+    const hasApple = speedEngines().includes("apple");
     const testBtn = h("button", { class: "btn", type: "button" }, icon("bell"), "Enviar notificação de teste");
     testBtn.addEventListener("click", () => runAction(testBtn, async () => {
       await api.post("/api/notifications/test");
-      toast({ title: "Notificação enviada", message: "Ela deve aparecer no canto da tela, em nome do “Editor de Scripts”. Se não aparecer, libere as notificações dele nos Ajustes do Sistema.", severity: "good", timeout: 9000 });
+      toast({ title: "Notificação enviada", message: isWindows()
+        ? "Ela deve aparecer no canto da tela, em nome do “Windows PowerShell”. Se não aparecer, libere as notificações em Configurações › Sistema › Notificações."
+        : "Ela deve aparecer no canto da tela, em nome do “Editor de Scripts”. Se não aparecer, libere as notificações dele nos Ajustes do Sistema.", severity: "good", timeout: 9000 });
     }, "A notificação não foi entregue"));
 
     const logBtn = h("button", { class: "btn", type: "button" }, icon("file"), "Ver o registro");
@@ -155,8 +159,11 @@ export function mount(root) {
         number("thresholds.offline_after_failures", "Falhas seguidas para considerar offline", "medições", "Um pacote perdido isolado não vira queda.", { min: 2, max: 30 })),
       section("Teste de velocidade", "Mede a banda com transferências reais. Cada teste usa centenas de megabytes; por isso roda separado e com menos frequência.",
         toggle("speedtest.auto_enabled", "Rodar testes automaticamente", null, true),
-        select("speedtest.auto_interval_min", "Frequência", AUTO_INTERVALS, "Quanto mais rápido o link, mais dados cada teste usa (perto de 1 GB a 500 Mbps). A Cloudflare também limita cerca de 1 GB de download por hora por endereço; com intervalos curtos o monitor recorre ao motor da Apple.", true),
-        select("speedtest.engine", "Motor preferido", [["cloudflare", "Cloudflare (com curva e jitter)"], ["apple", "Apple networkQuality"]], "Se o motor preferido falhar, o outro é usado e isso fica registrado no resultado."),
+        select("speedtest.auto_interval_min", "Frequência", AUTO_INTERVALS, "Quanto mais rápido o link, mais dados cada teste usa (perto de 1 GB a 500 Mbps). A Cloudflare também limita cerca de 1 GB de download por hora por endereço; com intervalos curtos "
+          + (hasApple ? "o monitor recorre ao motor da Apple." : "os testes deixam de rodar até a cota liberar."), true),
+        hasApple
+          ? select("speedtest.engine", "Motor preferido", [["cloudflare", "Cloudflare (com curva e jitter)"], ["apple", "Apple networkQuality"]], "Se o motor preferido falhar, o outro é usado e isso fica registrado no resultado.")
+          : select("speedtest.engine", "Motor", [["cloudflare", "Cloudflare (com curva e jitter)"]], "O motor alternativo (networkQuality da Apple) só existe no macOS."),
         number("speedtest.duration_s", "Duração de cada fase", "segundos", "Vale para o motor Cloudflare.", { min: 4, max: 20 }),
         number("speedtest.connections", "Conexões paralelas", "", "Vale para o motor Cloudflare.", { min: 1, max: 8 }),
         number("speedtest.plan_download_mbps", "Download contratado", "Mbps", "Opcional. Usado para comparar os resultados com o plano.", { min: 0.1, max: 100000, step: "any", optional: true }),
@@ -164,7 +171,9 @@ export function mount(root) {
         number("speedtest.min_expected_pct", "Mínimo esperado do plano", "%", "Abaixo disso, o teste gera um alerta.", { min: 10, max: 100, step: 5 })),
       section("Alertas", "Um alerta só dispara depois que o problema persiste, e o mesmo alerta não se repete antes do intervalo mínimo.",
         toggle("alerts.enabled", "Gerar alertas", null),
-        toggle("alerts.macos_notifications", "Mostrar notificações do macOS", "Aparecem em nome do “Editor de Scripts”."),
+        isWindows()
+          ? toggle("alerts.macos_notifications", "Mostrar notificações do Windows", "Aparecem em nome do “Windows PowerShell”.")
+          : toggle("alerts.macos_notifications", "Mostrar notificações do macOS", "Aparecem em nome do “Editor de Scripts”."),
         toggle("alerts.sound", "Tocar som nas notificações", null),
         number("alerts.sustain_s", "Persistência antes de alertar", "segundos", "Evita alertas por oscilações momentâneas.", { min: 0, max: 600, step: 5 }),
         number("alerts.cooldown_min", "Intervalo mínimo entre alertas iguais", "minutos", null, { min: 1, max: 1440 }),

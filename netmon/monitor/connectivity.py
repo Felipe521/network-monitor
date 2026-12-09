@@ -8,7 +8,7 @@ Regras:
   * Offline só após N ciclos seguidos sem nenhuma resposta externa — um pacote
     perdido isolado não é uma queda.
   * Se o ICMP não responde mas o TCP conecta, há internet (ICMP bloqueado).
-  * Um salto grande no relógio entre ciclos é tratado como pausa (Mac suspenso),
+  * Um salto grande no relógio entre ciclos é tratado como pausa (computador suspenso),
     não como queda; depois dele há um período de carência para o Wi-Fi reassociar.
   * Um alvo que nunca responde enquanto os outros respondem é marcado como
     "sem resposta" e sai das médias, para não fabricar perda de pacotes.

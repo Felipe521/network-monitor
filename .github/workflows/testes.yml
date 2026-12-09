@@ -1,0 +1,57 @@
+# Testes automáticos no Windows e no macOS a cada envio (push) e em cada pull request.
+name: Testes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.9" }
+          - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    env:
+      # Como no console de verdade: acentos na saída. Sem PYTHONUTF8, para pegar
+      # arquivo aberto sem codificação explícita (o Windows usa cp1252 por padrão).
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Versão
+        run: python -m netmon --version
+
+      - name: Testes do backend
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: Testes da interface
+        run: node --test "tests/js/*.test.mjs"
+
+      - name: De ponta a ponta (abre, mede, busca dispositivos e encerra o monitor)
+        run: python tests/smoke_app.py
+
+      - name: Arquivos .bat (pasta com espaços, parênteses e acentos)
+        if: runner.os == 'Windows'
+        run: python tests/ci_windows_scripts.py
+
+      - name: Medição única no terminal (informativo; ping para a internet é bloqueado no CI)
+        continue-on-error: true
+        run: python -m netmon --check

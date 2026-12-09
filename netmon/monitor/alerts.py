@@ -120,7 +120,7 @@ class AlertManager:
         return None
 
     def clear_all(self) -> None:
-        """Esquece condições em andamento (ex.: monitoramento pausado ou Mac suspenso)."""
+        """Esquece condições em andamento (ex.: monitoramento pausado ou computador suspenso)."""
         with self._lock:
             self._pending_since.clear()
             self._active.clear()

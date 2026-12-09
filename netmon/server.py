@@ -23,6 +23,7 @@ from .config import ConfigError
 from .logging_setup import tail
 from .paths import WEB_DIR
 from .storage import RANGES, now_ms
+from .system import osinfo
 
 log = logging.getLogger(__name__)
 
@@ -264,6 +265,9 @@ class Api:
         ok = self.app.notifier("Network Monitor", "Notificação de teste: é assim que os alertas aparecem.",
                                self.app.settings.get("alerts.sound"))
         if not ok:
+            if osinfo.IS_WINDOWS:
+                raise ApiError(500, "O Windows recusou a notificação. Verifique Configurações › Sistema › "
+                                    "Notificações (elas aparecem em nome do “Windows PowerShell”).")
             raise ApiError(500, "O macOS recusou a notificação. Verifique Ajustes do Sistema › Notificações "
                                 "(as notificações aparecem em nome do “Editor de Scripts”).")
         return {"ok": True}
@@ -273,7 +277,8 @@ class Api:
                 "path": str(self.app.log_file)}
 
     def system(self, query, body, match):
-        return {"app": APP_NAME, "version": __version__, "data_dir": str(self.app.data_dir),
+        return {"app": APP_NAME, "version": __version__, "os": osinfo.OS_ID, "os_name": osinfo.OS_NAME,
+                "data_dir": str(self.app.data_dir),
                 "database": self.app.storage.db_stats(), "log_file": str(self.app.log_file),
                 "url": self.app.url, "started_at": self.app.engine.started_at,
                 "oui": self.app.oui.status(), "stream_clients": self.app.bus.subscriber_count}
@@ -479,7 +484,8 @@ def make_handler(app, api: Api):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # No Windows, SO_REUSEADDR deixaria um segundo processo ocupar a mesma porta em silêncio.
+    allow_reuse_address = not osinfo.IS_WINDOWS
     request_queue_size = 32
 
     def handle_error(self, request, client_address):

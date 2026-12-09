@@ -137,8 +137,15 @@ def main() -> int:
     stopped = wait_for(lambda: state() is None, 20)
     check(bool(stopped), "monitor em segundo plano encerrado")
     log = project / "data" / "logs" / "netmon.log"
-    text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
-    check("Monitoramento encerrado." in text, "o log registra o encerramento limpo")
+
+    def log_text() -> str:
+        return log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+
+    # O servidor HTTP para primeiro; o encerramento das coletas termina logo depois.
+    wait_for(lambda: "Network Monitor encerrado." in log_text(), 20)
+    text = log_text()
+    check("Monitoramento encerrado." in text and "Network Monitor encerrado." in text,
+          "o log registra o encerramento limpo")
     print("\n--- fim do log do monitor em segundo plano ---\n" + text[-2500:])
 
     if STARTUP_LINK.exists():

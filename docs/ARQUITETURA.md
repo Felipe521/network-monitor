@@ -23,6 +23,9 @@ Escolhas que orientaram o desenho:
 - **Só a biblioteca padrão do Python** (compatível com 3.9, a versão que vem com
   as ferramentas da Apple) e **interface sem etapa de compilação**. Não há
   `pip install`, `npm install` nem dependência de CDN: copiar a pasta basta.
+- **macOS e Windows no mesmo código.** O que depende do sistema fica atrás de
+  funções com o mesmo formato de retorno (`system/osinfo.py` decide qual usar).
+  No Windows tudo vem da API do sistema por `ctypes`, sem depender do idioma.
 - **Medição no backend.** Ping por ICMP, DNS por UDP, leitura de rota, interface,
   Wi-Fi e contadores de tráfego exigem o sistema operacional e são feitos pelo
   processo Python.
@@ -32,7 +35,8 @@ Escolhas que orientaram o desenho:
 ## Estrutura de pastas
 
 ```
-Iniciar Network Monitor.command   iniciador de dois cliques
+Iniciar Network Monitor.command   iniciador de dois cliques (macOS)
+Iniciar Network Monitor.bat       iniciador de dois cliques (Windows)
 netmon/                           backend
   __main__.py                     linha de comando
   app.py                          montagem, instância única, encerramento
@@ -44,6 +48,7 @@ netmon/                           backend
   diagnostics.py                  regras de diagnóstico
   reports.py                      resumo do período e exportação CSV
   tools.py                        verificação imediata (rajada de ping, DNS, traceroute)
+  backup.py                       cópia de segurança do banco (python -m netmon.backup)
   logging_setup.py, paths.py
   monitor/
     engine.py                     agenda os coletores e mantém o retrato atual
@@ -51,6 +56,7 @@ netmon/                           backend
     alerts.py                     alertas com persistência mínima e intervalo entre repetições
   probes/
     icmp.py                       ping por socket ICMP, com horário de chegada do kernel (reserva: /sbin/ping)
+    icmp_win.py                   ping e traceroute no Windows (IcmpSendEcho)
     dns.py                        consulta DNS direta a um resolvedor
     http.py                       verificação HTTPS de um serviço
     tcp.py                        conexão TCP de reserva quando o ICMP é bloqueado
@@ -62,10 +68,14 @@ netmon/                           backend
     scanner.py                    inventário da rede local (ping + ARP + nomes)
     oui.py                        base de fabricantes da IEEE
   system/
+    osinfo.py                     qual sistema é este (macOS ou Windows)
     netinfo.py                    rota, interface, IPs, DNS do sistema, IP público
+    win_net.py                    o mesmo no Windows (GetBestRoute, GetAdaptersAddresses, GetIfEntry2)
     wifi.py, wifi_helper.py       leitura do Wi-Fi pelo CoreWLAN
+    win_wifi.py                   leitura do Wi-Fi no Windows (wlanapi)
     traffic.py                    contadores de bytes da interface
-    notify.py                     notificações do macOS
+    notify.py                     notificações do macOS e do Windows
+    winconsole.py                 encerramento limpo ao fechar a janela no Windows
     cmd.py                        execução de comandos do sistema com tempo limite
 web/                              interface
   index.html, css/app.css
@@ -73,7 +83,8 @@ web/                              interface
   js/store.js, api.js             estado no navegador, chamadas à API e fluxo SSE
   js/charts.js                    gráficos em canvas (sem biblioteca externa)
   js/pages/*.js                   uma página por arquivo
-scripts/                          testes, cópia de segurança, início automático
+scripts/                          testes, cópia de segurança, início automático (.sh e .bat)
+.github/workflows/testes.yml      testes no Windows e no macOS a cada envio ao GitHub
 tests/                            testes automatizados
 docs/                             esta documentação
 data/                             criado na primeira execução (banco e logs)
@@ -118,7 +129,7 @@ Regras complementares:
   (ICMP bloqueado) e não se registra queda;
 - cada queda recebe um alcance: `link` (interface sem rede), `lan` (o roteador
   também não respondia), `wan` (o roteador respondia) ou `unknown`;
-- um salto grande no relógio entre dois ciclos é tratado como pausa (Mac em
+- um salto grande no relógio entre dois ciclos é tratado como pausa (computador em
   repouso), não como queda, seguido de 10 s de carência;
 - um servidor que nunca responde enquanto os outros respondem é marcado como
   "sem resposta" e sai das médias;
@@ -215,8 +226,9 @@ da rede. Além disso:
 2. Abre o banco, fecha quedas deixadas abertas, carrega as configurações.
 3. Sobe o servidor HTTP na porta 8765. Se estiver ocupada, tenta as 20 seguintes.
 4. Inicia os coletores e abre o navegador.
-5. Ao receber `Ctrl+C`, `SIGTERM`, `SIGHUP` (janela do Terminal fechada) ou
-   `POST /api/shutdown`: para os coletores, cancela um teste de velocidade em
+5. Ao receber `Ctrl+C`, `SIGTERM`, `SIGHUP` (janela do Terminal fechada),
+   `Ctrl+Break` ou o fechamento da janela no Windows, ou `POST /api/shutdown`
+   (botão da interface e `python -m netmon --stop`): para os coletores, cancela um teste de velocidade em
    andamento, fecha a queda aberta, grava os agregados pendentes, fecha o banco
    e libera a trava.
 
@@ -230,12 +242,21 @@ dica ao passar o mouse e uma visão em tabela dos mesmos dados.
 
 ## Testes
 
-`scripts/test.sh` roda tudo. Os testes usam `unittest` e não acessam a internet.
+`scripts/test.sh` (ou `scripts\test.bat` no Windows) roda tudo. Os testes usam
+`unittest` e não acessam a internet. No GitHub Actions, a cada envio, rodam no
+Windows (Python 3.9 e 3.13) e no macOS, junto com:
+
+- `tests/smoke_app.py`: abre o monitor de verdade, espera as medições, faz a
+  verificação imediata e a busca de dispositivos e encerra por sinal, conferindo
+  código de saída, log e integridade do banco;
+- `tests/ci_windows_scripts.py` (só Windows): roda os `.bat` numa pasta com
+  espaços, parênteses e acentos, instala e remove o início automático e faz a
+  cópia de segurança com o monitor rodando.
 
 | Arquivo | O que verifica |
 |---|---|
 | `test_stats.py` | jitter, perda, percentis e nota de qualidade |
-| `test_icmp.py` | checksum, montagem e leitura de pacotes, horário de chegada do kernel, ping real ao próprio Mac (inclusive com o processo sobrecarregado) |
+| `test_icmp.py` | checksum, montagem e leitura de pacotes, horário de chegada do kernel, ping real ao próprio computador (inclusive com o processo sobrecarregado) |
 | `test_dns.py` | pacotes DNS e consulta a um resolvedor falso em `127.0.0.1` |
 | `test_connectivity.py` | cenários da máquina de estados: queda, retorno, pausa, ICMP bloqueado, alcance |
 | `test_engine.py` | fluxo de queda ponta a ponta, pausa e retomada, início e parada das threads |
@@ -248,4 +269,5 @@ dica ao passar o mouse e uma visão em tabela dos mesmos dados.
 | `test_server.py` | rotas, proteção de `Host` e `Origin`, limites de corpo, SSE, encerramento |
 | `test_reports.py` | resumo do período e CSV |
 | `test_bus_and_lock.py` | barramento e trava de instância única |
+| `test_windows.py` | latência do Windows, escolha do adaptador, Wi-Fi, ARP em português e inglês, traceroute, notificação, `--stop`, cópia de segurança; no Windows também a API real (tamanho das estruturas, ping e traceroute no loopback, contadores, trava entre processos) |
 | `js/fmt.test.mjs` | formatação de números e durações na interface (precisa de Node.js) |

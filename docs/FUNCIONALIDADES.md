@@ -1,10 +1,11 @@
 # Funcionalidades
 
 Como cada número é obtido, o que ele significa e quais são os limites da medição.
+O texto descreve o macOS; o que muda no Windows está em [No Windows](#no-windows).
 
 ## Regra geral: nada é inventado
 
-Todo valor exibido vem de uma medição feita neste Mac. Quando a medição não pôde
+Todo valor exibido vem de uma medição feita neste computador. Quando a medição não pôde
 ser feita, a interface mostra "indisponível", "sem dados" ou um traço, e diz o
 motivo quando ele é conhecido. Não há valores de demonstração no aplicativo.
 
@@ -360,3 +361,44 @@ seu é enviado: são sondas de medição, e o histórico fica só neste Mac.
   mostra a interface da que já está rodando.
 - Se a porta 8765 estiver ocupada, o monitor usa a próxima livre e informa o
   endereço na janela do Terminal.
+
+## No Windows
+
+As medições, os cálculos, o histórico e a interface são os mesmos. Muda só a
+forma de ler o sistema: no Windows tudo vem da API do próprio sistema (pelo
+`ctypes` do Python), sem ler saída de comandos, que muda com o idioma do Windows,
+e sem privilégios de administrador.
+
+| Medição | Como é feita no Windows |
+|---|---|
+| Ping e traceroute | `IcmpSendEcho` (biblioteca `iphlpapi`). Cada destino tem sua própria chamada, em paralelo. |
+| Rota, adaptador, IP, máscara, DNS | `GetBestRoute` e `GetAdaptersAddresses`: o adaptador é o que tem a rota para a internet. |
+| Tráfego | contadores de 64 bits do adaptador (`GetIfEntry2`). |
+| Wi-Fi | serviço WLAN do Windows (`wlanapi`): nome da rede, sinal, canal, banda, padrão, taxa e segurança. |
+| Dispositivos | ping na sub-rede e tabela ARP (`arp -a`, entendida em português ou em inglês). |
+| Notificações | aviso do Windows criado pelo PowerShell. O texto vai por variável de ambiente, nunca dentro do comando. |
+
+Diferenças que aparecem na tela:
+
+- **Latência**: o Windows informa o tempo do ping em milissegundos inteiros (3 ms
+  quer dizer entre 3 e 4 ms). O monitor mede a mesma sonda com o relógio de alta
+  resolução do processo e usa esse valor **só dentro do intervalo informado
+  pelo Windows**: o atraso do próprio programa nunca aumenta a latência além do
+  que o sistema mediu, e o valor nunca fica abaixo dele.
+- **Wi-Fi**: o Windows não informa ruído (e, portanto, a relação sinal-ruído)
+  nem a largura do canal; esses campos aparecem como indisponíveis. A banda vem
+  da frequência informada pelo adaptador; só pelo número do canal ela não é
+  deduzida a partir do Wi-Fi 6E, porque os mesmos números existem em 2,4 e
+  6 GHz. A partir do Windows 11 24H2, nome da rede, sinal e canal exigem a
+  permissão de Localização para aplicativos da área de trabalho; sem ela o
+  Windows recusa a leitura e a interface diz isso.
+- **Teste de velocidade**: o `networkQuality` é do macOS, então o único motor é
+  a Cloudflare. Com a cota esgotada, o teste é gravado como falha com o tempo
+  que falta, sem número e sem motor alternativo fingindo resultado.
+- **Encerramento**: `Ctrl+C`, `Ctrl+Break`, fechar a janela, sair da conta ou
+  desligar o Windows encerram as coletas, fecham a queda em andamento e gravam o
+  banco. O Windows dá poucos segundos ao programa ao fechar a janela; o
+  encerramento normal leva menos de um.
+- **Início automático**: um atalho na pasta Inicializar do usuário abre o monitor
+  com o `pythonw` (sem janela), sem tarefa agendada nem registro do sistema.
+

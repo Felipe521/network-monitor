@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 STARTUP_LINK = (Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
                 / "Startup" / "Network Monitor.lnk")
@@ -78,6 +79,7 @@ def shortcut_info(link: Path) -> dict:
 
 
 def main() -> int:
+    from netmon import __version__
     if sys.platform != "win32":
         print("Este teste é só para Windows.")
         return 0
@@ -92,7 +94,6 @@ def main() -> int:
     print("Projeto copiado para:", project)
 
     # 1. Iniciador com argumento: roda na mesma janela e devolve o código do programa.
-    from netmon import __version__
     result = bat(launcher, "--version")
     check(result.returncode == 0 and __version__ in result.stdout, "iniciador encontra o Python e roda o monitor")
 
